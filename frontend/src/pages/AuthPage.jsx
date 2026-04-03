@@ -164,7 +164,6 @@ export default function AuthPage({ onLogin }) {
               <button className="auth-link" type="button">Need help?</button>
             </div>
           </div>
-        </div>
       </div>
     </div>
   );

@@ -31,6 +31,11 @@ export default function ChatArea({ activeChannel, user, socket }) {
 
     socket.emit('join-channel', activeChannel.id);
 
+    const handleReconnect = () => {
+      socket.emit('join-channel', activeChannel.id);
+    };
+    socket.on('connect', handleReconnect);
+
     const handleReceiveMessage = (msg) => {
       if (msg.channelId === activeChannel.id) {
         setMessages(prev => [...prev, msg]);
@@ -38,8 +43,30 @@ export default function ChatArea({ activeChannel, user, socket }) {
       }
     };
 
+    const handleMessageDeleted = (deletedMessageId) => {
+      setMessages(prev => prev.filter(m => m.id !== deletedMessageId));
+    };
+
+    const handleMessageEdited = ({ messageId, newContent }) => {
+      setMessages(prev => prev.map(m => m.id === messageId ? { ...m, content: newContent } : m));
+    };
+
+    const handleMessageReported = () => {
+      alert('Message reported securely.');
+    };
+
     socket.on('receive-message', handleReceiveMessage);
-    return () => socket.off('receive-message', handleReceiveMessage);
+    socket.on('message-deleted', handleMessageDeleted);
+    socket.on('message-edited', handleMessageEdited);
+    socket.on('message-reported', handleMessageReported);
+
+    return () => {
+      socket.off('connect', handleReconnect);
+      socket.off('receive-message', handleReceiveMessage);
+      socket.off('message-deleted', handleMessageDeleted);
+      socket.off('message-edited', handleMessageEdited);
+      socket.off('message-reported', handleMessageReported);
+    };
   }, [socket, activeChannel]);
 
   const sendMessage = (e) => {
@@ -70,7 +97,14 @@ export default function ChatArea({ activeChannel, user, socket }) {
         {loading
           ? <p className="loading-state">Loading messages...</p>
           : messages.map(msg => (
-            <Message key={msg.id} message={msg} isOwn={msg.user?.id === user.id} />
+            <Message 
+              key={msg.id} 
+              message={msg} 
+              isOwn={msg.user?.id === user.id} 
+              onDelete={() => socket.emit('delete-message', { messageId: msg.id, channelId: activeChannel.id })}
+              onReport={() => socket.emit('report-message', { messageId: msg.id, channelId: activeChannel.id })}
+              onEdit={(newContent) => socket.emit('edit-message', { messageId: msg.id, newContent, channelId: activeChannel.id })}
+            />
           ))}
         <div ref={scrollRef} />
       </div>

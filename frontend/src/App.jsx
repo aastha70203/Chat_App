@@ -11,6 +11,28 @@ const socket = io('http://localhost:5000');
 function ChatApp({ user, onLogout }) {
   const [channels, setChannels] = useState([]);
   const [activeChannel, setActiveChannel] = useState(null);
+  const [voiceStates, setVoiceStates] = useState({});
+  const [showAddServer, setShowAddServer] = useState(false);
+  const [newServerName, setNewServerName] = useState('');
+
+  useEffect(() => {
+    socket.on('voice-states', (states) => {
+      setVoiceStates(states);
+    });
+    
+    socket.on('connect', () => {
+      socket.emit('get-voice-states');
+    });
+    
+    if (socket.connected) {
+      socket.emit('get-voice-states');
+    }
+
+    return () => {
+      socket.off('voice-states');
+      socket.off('connect');
+    };
+  }, []);
 
   useEffect(() => {
     fetch('http://localhost:5000/api/channels')
@@ -40,12 +62,13 @@ function ChatApp({ user, onLogout }) {
   };
 
   return (
-    <div className="app-container hoot-style">
-      <div className="server-list" aria-label="Servers">
-        <button className="server-icon">H</button>
-        <button className="server-icon">+</button>
-      </div>
-      <div className="workspace">
+    <>
+      <div className="app-container hoot-style">
+        <div className="server-list" aria-label="Servers">
+          <button className="server-icon active">H</button>
+          <button className="server-icon server-btn" onClick={() => setShowAddServer(true)}>+</button>
+        </div>
+        <div className="workspace glass-panel">
         <aside className="channel-sidebar">
           <header className="workspace-header">
             <span>Hoot Server</span>
@@ -54,6 +77,7 @@ function ChatApp({ user, onLogout }) {
           <Sidebar
             channels={channels}
             activeChannel={activeChannel}
+            voiceStates={voiceStates}
             onSelectChannel={setActiveChannel}
             onCreateChannel={handleCreateChannel}
           />
@@ -68,6 +92,44 @@ function ChatApp({ user, onLogout }) {
         </main>
       </div>
     </div>
+
+    {showAddServer && (
+      <div className="glass-modal-overlay" onClick={() => setShowAddServer(false)}>
+        <div className="glass-modal" onClick={e => e.stopPropagation()}>
+          <h2>Create a Server</h2>
+          <p>Your server is where you and your friends hang out. Make yours and start talking.</p>
+          <input 
+            autoFocus
+            type="text" 
+            placeholder="My Awesome Server" 
+            value={newServerName}
+            onChange={(e) => setNewServerName(e.target.value)}
+            className="message-edit-input" 
+            style={{ padding: '0.8rem 1rem', fontSize: '1.05rem', textAlign: 'center' }}
+          />
+          <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
+            <button 
+              className="logout-btn" 
+              style={{ flex: 1, padding: '0.8rem' }}
+              onClick={() => setShowAddServer(false)}
+            >
+              Cancel
+            </button>
+            <button 
+              className="send-button" 
+              style={{ flex: 1 }}
+              onClick={() => {
+                alert(`Setting up "${newServerName || 'New Server'}"...\nWait! Backend multi-server support is still under construction 🚧. Stay tuned for v2!`);
+                setShowAddServer(false);
+              }}
+            >
+              Create
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }
 

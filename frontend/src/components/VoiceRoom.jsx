@@ -11,12 +11,19 @@ const configuration = {
 export default function VoiceRoom({ activeChannel, user, socket }) {
   const [peers, setPeers] = useState([]); // [{ socketId, username, stream }]
   const [localStream, setLocalStream] = useState(null);
+  const [isConnected, setIsConnected] = useState(false);
   
   const localStreamRef = useRef(null);
   const peersRef = useRef({}); // Mapping socketId -> RTCPeerConnection
 
+  // Automatically connect when we mount or switch to a new channel
+  useEffect(() => {
+    setIsConnected(true);
+  }, [activeChannel?.id]);
+
   useEffect(() => {
     if (!activeChannel || activeChannel.type !== 'VOICE') return;
+    if (!isConnected) return;
 
     let stream = null;
 
@@ -99,13 +106,14 @@ export default function VoiceRoom({ activeChannel, user, socket }) {
       // Cleanup WebRTC and stopping tracks
       Object.values(peersRef.current).forEach(pc => pc.close());
       peersRef.current = {};
-      if (stream) {
-        stream.getTracks().forEach(track => track.stop());
+      
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach(track => track.stop());
       }
       setLocalStream(null);
       setPeers([]);
     };
-  }, [activeChannel, socket, user]);
+  }, [activeChannel, socket, user, isConnected]);
 
   const createPeerConnection = (targetSocketId, targetUsername, isInitiator) => {
     const pc = new RTCPeerConnection(configuration);
@@ -146,34 +154,49 @@ export default function VoiceRoom({ activeChannel, user, socket }) {
 
   return (
     <div className="voice-room">
-      <div className="voice-header">
-        <h2>
+      <div className="voice-header" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '1rem' }}>
+        <h2 style={{ marginBottom: 0 }}>
           <span className="voice-icon">🔊</span> {activeChannel.name}
         </h2>
-        <p>Voice Connected - WebRTC mesh voice</p>
-      </div>
-
-      <div className="voice-grid">
-        <div className="voice-member">
-          <div className="voice-avatar local-avatar">{user.username.charAt(0).toUpperCase()}</div>
-          <p className="voice-name">{user.username} (You)</p>
-          {localStream && <span className="voice-status">Mic Active</span>}
-        </div>
-
-        {peers.map(peer => (
-          <div key={peer.socketId} className="voice-member">
-            <div className="voice-avatar">{peer.username?.charAt(0).toUpperCase() || '?'}</div>
-            <p className="voice-name">{peer.username || 'Connecting...'}</p>
-            <AudioPlayer key={peer.socketId} stream={peer.stream} />
-          </div>
-        ))}
-
-        {peers.length === 0 && (
-          <div className="voice-empty">
-            <p>You are the only one here.</p>
-          </div>
+        {isConnected ? (
+          <button onClick={() => setIsConnected(false)} className="logout-btn" style={{ padding: '0.4rem 1rem' }}>
+            Disconnect
+          </button>
+        ) : (
+          <button onClick={() => setIsConnected(true)} className="send-button" style={{ padding: '0.4rem 1rem' }}>
+            Connect
+          </button>
         )}
       </div>
+
+      {!isConnected ? (
+        <div className="voice-empty" style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+          <h3>You are disconnected</h3>
+          <p>Click Connect to start talking and listening.</p>
+        </div>
+      ) : (
+        <div className="voice-grid">
+          <div className="voice-member">
+            <div className="voice-avatar local-avatar">{user.username.charAt(0).toUpperCase()}</div>
+            <p className="voice-name">{user.username} (You)</p>
+            {localStream && <span className="voice-status">Mic Active</span>}
+          </div>
+
+          {peers.map(peer => (
+            <div key={peer.socketId} className="voice-member">
+              <div className="voice-avatar">{peer.username?.charAt(0).toUpperCase() || '?'}</div>
+              <p className="voice-name">{peer.username || 'Connecting...'}</p>
+              <AudioPlayer key={peer.socketId} stream={peer.stream} />
+            </div>
+          ))}
+
+          {peers.length === 0 && (
+            <div className="voice-empty">
+              <p>You are the only one here.</p>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

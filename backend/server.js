@@ -33,8 +33,24 @@ app.get('/api/health', (req, res) => {
 // Keep track of voice room participants
 const voiceRooms = {};
 
+const broadcastVoiceStates = () => {
+  const state = {};
+  for (const [chId, usersObj] of Object.entries(voiceRooms)) {
+    state[chId] = Object.values(usersObj).map(u => ({ userId: u.userId, username: u.username }));
+  }
+  io.emit('voice-states', state);
+};
+
 io.on('connection', (socket) => {
   console.log(`User connected: ${socket.id}`);
+
+  socket.on('get-voice-states', () => {
+    const state = {};
+    for (const [chId, usersObj] of Object.entries(voiceRooms)) {
+      state[chId] = Object.values(usersObj).map(u => ({ userId: u.userId, username: u.username }));
+    }
+    socket.emit('voice-states', state);
+  });
 
   socket.on('join-channel', (channelId) => {
     socket.join(channelId);
@@ -59,6 +75,36 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('delete-message', async ({ messageId, channelId }) => {
+    try {
+      await prisma.message.delete({
+        where: { id: messageId }
+      });
+      io.to(channelId).emit('message-deleted', messageId);
+    } catch (err) {
+      console.error('Error deleting message:', err);
+    }
+  });
+
+  socket.on('edit-message', async ({ messageId, newContent, channelId }) => {
+    try {
+      if (!newContent || newContent.trim() === '') return;
+      await prisma.message.update({
+        where: { id: messageId },
+        data: { content: newContent }
+      });
+      io.to(channelId).emit('message-edited', { messageId, newContent });
+    } catch (err) {
+      console.error('Error editing message:', err);
+    }
+  });
+
+  socket.on('report-message', ({ messageId, channelId }) => {
+    console.log(`[REPORT] Message ${messageId} reported in channel ${channelId}`);
+    // In a real app, save this to DB.
+    socket.emit('message-reported', messageId); // acknowledge back to user
+  });
+
   // --- Voice Channel WebRTC Signaling ---
   socket.on('join-voice', ({ channelId, userId, username }) => {
     socket.join(`voice-${channelId}`);
@@ -76,6 +122,7 @@ io.on('connection', (socket) => {
     socket.to(`voice-${channelId}`).emit('user-joined-voice', { socketId: socket.id, userId, username });
     
     socket.voiceChannelId = channelId;
+    broadcastVoiceStates();
   });
 
   socket.on('voice-signal', (data) => {
@@ -93,6 +140,7 @@ io.on('connection', (socket) => {
       socket.to(`voice-${channelId}`).emit('user-left-voice', socket.id);
       socket.leave(`voice-${channelId}`);
       socket.voiceChannelId = null;
+      broadcastVoiceStates();
     }
   });
 
@@ -102,6 +150,7 @@ io.on('connection', (socket) => {
     if (channelId && voiceRooms[channelId]) {
       delete voiceRooms[channelId][socket.id];
       socket.to(`voice-${channelId}`).emit('user-left-voice', socket.id);
+      broadcastVoiceStates();
     }
   });
 });
